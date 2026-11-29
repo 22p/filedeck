@@ -1,0 +1,8 @@
+[Unit]
+Description=Example DNS updater
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/dns.env
+ExecStart=/usr/local/bin/ddns.sh

@@ -1,0 +1,24 @@
+# 依赖
+node_modules/
+
+# 日志与系统文件
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# 本地环境变量
+.env
+.env.*
+!.env.example
+
+# 本地截图与调试产物
+preview/*.png
+preview/*.jpg
+preview/*.jpeg
+preview/*.webp
+preview/debug.*
+
+# 临时文件
+*.tmp
+*.swp

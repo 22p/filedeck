@@ -1,0 +1,75 @@
+# =====================================================================
+#  FileDeck — nginx 配置示例
+#
+#  把 nginx 原生的 JSON 目录索引包装成一个可浏览的页面。
+#  要求：nginx >= 1.7.5（autoindex_format json）
+#
+#  工作方式
+#  --------
+#  * 访问真实目录（…/music/）时，请求被重写到主题页面，
+#    浏览器拿到的是界面，而不是原始 JSON。
+#  * 页面通过一个内部前缀（/_filedeck_json/…）以 JSON 形式
+#    读取同一个目录，因此目录列表、大小、时间都来自 nginx 本身。
+#  * 目录切换全部在前端完成，音频播放器不会因为换目录而中断。
+#
+#  修改下面三处路径后重载 nginx：
+#      nginx -t && nginx -s reload
+# =====================================================================
+
+server {
+    listen 80;
+    server_name _;
+
+    # 1. 要浏览的文件根目录
+    root /srv/www/files;
+
+    charset utf-8;
+    charset_types text/css application/javascript application/json;
+
+    # -----------------------------------------------------------------
+    # 主题静态资源（HTML / CSS / JS），放在单独目录
+    # -----------------------------------------------------------------
+    location ^~ /_filedeck/ {
+        alias /srv/www/filedeck/;
+        index index.html;
+        add_header Cache-Control "public, max-age=3600";
+    }
+
+    # -----------------------------------------------------------------
+    # 页面读取的 JSON 接口
+    # 这几行必须保留，主题依赖 nginx 原生的 JSON 格式
+    # -----------------------------------------------------------------
+    location ^~ /_filedeck_json/ {
+        alias /srv/www/files/;
+
+        autoindex on;
+        autoindex_format json;
+        autoindex_exact_size off;
+        autoindex_localtime on;
+
+        add_header Cache-Control "no-store";
+    }
+
+    # -----------------------------------------------------------------
+    # 目录请求 → 主题页面（支持直接打开深层目录链接）
+    #
+    # 多文件版：rewrite ^ /_filedeck/index.html last;
+    # 单文件版：把 filedeck.html 放到 alias 目录，然后改为：
+    #   rewrite ^ /_filedeck/filedeck.html last;
+    # 如需预压缩，可放置 filedeck.html.gz / .br 并开启
+    # gzip_static on; / brotli_static on;
+    # -----------------------------------------------------------------
+    location ~ /$ {
+        rewrite ^ /_filedeck/index.html last;
+    }
+
+    # -----------------------------------------------------------------
+    # 真实文件照常下载 / 预览
+    # -----------------------------------------------------------------
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # 可选：自定义 404 页面
+    # error_page 404 /_filedeck/index.html;
+}
