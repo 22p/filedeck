@@ -42,6 +42,9 @@ server {
     location ^~ /_filedeck_json/ {
         alias /srv/www/files/;
 
+        # 目录里有 index.html 时，避免 index 模块抢占 JSON 列表
+        index .filedeck-no-index;
+
         autoindex on;
         autoindex_format json;
         autoindex_exact_size off;

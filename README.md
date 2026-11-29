@@ -16,6 +16,7 @@ FileDeck 是一个为 nginx 原生 JSON 目录索引（`autoindex_format json`�
 - 列表视图与网格视图，支持搜索、筛选、排序
 - 面包屑、上一层、空目录与错误状态
 - 图片自动加载缩略图，音频显示播放按钮
+- 目录中存在 `README.md` 时自动加载并渲染在文件列表上方
 - 音乐目录自带播放器：进度、音量、随机、循环、队列、歌词
 - 播放器在目录间跳转时不会消失，音频继续播放
 - 自适应桌面、平板、手机，支持 320px 宽度与横屏歌词
@@ -81,6 +82,9 @@ server {
     location ^~ /_filedeck_json/ {
         alias /srv/www/files/;
 
+        # 目录里有 index.html 时，避免其覆盖 JSON 列表
+        index .filedeck-no-index;
+
         autoindex on;
         autoindex_format json;
         autoindex_exact_size off;
@@ -106,7 +110,7 @@ server {
 - `/_filedeck/`：主题的 HTML / CSS / JS
 - `/_filedeck_json/`：保持原生 JSON 输出的接口
 
-`autoindex on; autoindex_format json; autoindex_exact_size off; autoindex_localtime on;` 这四行需要原样保留在 JSON 接口中。主题会把 JSON 里的字节数格式化成易读大小。
+`autoindex on; autoindex_format json; autoindex_exact_size off; autoindex_localtime on;` 这四行需要原样保留在 JSON 接口中。主题会把 JSON 里的字节数格式化成易读大小。`index .filedeck-no-index;` 指向一个不存在的文件，用来跳过目录里的 `index.html`，否则 nginx 会把 HTML 当作目录列表返回，页面将无法解析。
 
 ### 3. 重载 nginx
 
@@ -198,6 +202,10 @@ node preview/shot.js light
 **打开目录返回 JSON，而不是页面？**
 
 检查目录重写配置是否存在，并确认访问的 URL 以 `/` 结尾。
+
+**目录里有 index.html 时无法读取？**
+
+在 JSON 接口中加入 `index .filedeck-no-index;`，让 nginx 跳过首页文件并继续输出 JSON 目录列表。不要创建名为 `.filedeck-no-index` 的文件。
 
 **页面能打开但列表为空或 403？**
 

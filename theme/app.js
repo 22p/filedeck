@@ -17,6 +17,7 @@
     cAll: $('#cAll'), cDir: $('#cDir'), cFile: $('#cFile'),
     footInfo: $('#footInfo'), api: $('#apiLink'),
     progress: $('#progress'), panel: $('#panel'), thead: $('#thead'),
+    readme: $('#readme'), readmeName: $('#readmeName'), readmeBody: $('#readmeBody'), readmeRaw: $('#readmeRaw'),
     refresh: $('#refresh'), themeBtn: $('#themeBtn'), themeIcon: $('#themeIcon'),
     dock: $('#dock'), sheet: $('#sheet'), scrim: $('#scrim'), audio: $('#audio'), toast: $('#toast'),
     tabs: { queue: $('#tabQueue'), lyrics: $('#tabLyrics') },
@@ -43,6 +44,179 @@
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
   };
+
+  /* ---------------- markdown (README) ---------------- */
+
+  function safeHref(url) {
+    const u = String(url || '').trim();
+    if (!u) return '';
+    if (/^(https?:\/\/|mailto:)/i.test(u)) return u;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return '';
+    return u;
+  }
+
+  function safeSrc(url) {
+    const u = String(url || '').trim();
+    if (!u) return '';
+    if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u)) return '';
+    return u;
+  }
+
+  function mdInline(raw) {
+    const slots = [];
+    const hold = (html) => {
+      slots.push(html);
+      return '\u0001' + (slots.length - 1) + '\u0001';
+    };
+    let s = String(raw);
+    s = s.replace(/`([^`\n]+)`/g, (m, code) => hold('<code>' + esc(code) + '</code>'));
+    s = s.replace(/!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g, (m, alt, src) => {
+      const safe = safeSrc(src);
+      return safe
+        ? hold('<img src="' + esc(safe) + '" alt="' + esc(alt) + '" loading="lazy" decoding="async">')
+        : hold(esc(alt));
+    });
+    s = s.replace(/\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g, (m, text, href) => {
+      const safe = safeHref(href);
+      return safe
+        ? hold('<a href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + esc(text) + '</a>')
+        : hold(esc(text));
+    });
+    s = esc(s);
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+      .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
+      .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+    return s.replace(/\u0001(\d+)\u0001/g, (m, i) => slots[Number(i)]);
+  }
+
+  function mdList(lines, start) {
+    const first = lines[start].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+    const base = first[1].length;
+    const ordered = /\d/.test(first[2]);
+    let i = start;
+    let html = ordered ? '<ol>' : '<ul>';
+    let open = false;
+    while (i < lines.length) {
+      const m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+      if (!m) break;
+      const indent = m[1].length;
+      if (indent < base) break;
+      if (indent > base) {
+        const sub = mdList(lines, i);
+        html += sub.html;
+        i = sub.i;
+        continue;
+      }
+      if (open) html += '</li>';
+      html += '<li>' + mdInline(m[3]);
+      open = true;
+      i++;
+      while (i < lines.length && !lines[i].trim()) {
+        let j = i + 1;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j < lines.length && /^(\s*)([-*+]|\d+[.)])\s+/.test(lines[j]) && lines[j].match(/^(\s*)/)[1].length >= base) i = j;
+        else break;
+      }
+      if (i < lines.length && lines[i].trim() && !/^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i])) break;
+    }
+    if (open) html += '</li>';
+    return { html: html + (ordered ? '</ol>' : '</ul>'), i };
+  }
+
+  function mdCells(line) {
+    let s = line.trim();
+    if (s.startsWith('|')) s = s.slice(1);
+    if (s.endsWith('|')) s = s.slice(0, -1);
+    return s.split('|').map((c) => c.trim());
+  }
+
+  function mdTable(lines, start) {
+    const head = mdCells(lines[start]);
+    const aligns = mdCells(lines[start + 1]).map((c) => /^:-+:$/.test(c) ? 'center' : /^-+:$/.test(c) ? 'right' : '');
+    let i = start + 2;
+    const rows = [];
+    while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+      rows.push(mdCells(lines[i]));
+      i++;
+    }
+    let html = '<div class="md-table"><table><thead><tr>';
+    head.forEach((c, k) => {
+      html += '<th' + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : '') + '>' + mdInline(c) + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+    rows.forEach((r) => {
+      html += '<tr>';
+      for (let k = 0; k < head.length; k++) {
+        html += '<td' + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : '') + '>' + mdInline(r[k] || '') + '</td>';
+      }
+      html += '</tr>';
+    });
+    return { html: html + '</tbody></table></div>', i };
+  }
+
+  function mdToHtml(src) {
+    const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+    const out = [];
+    let para = [];
+    const flush = () => {
+      if (!para.length) return;
+      out.push('<p>' + mdInline(para.join(' ')) + '</p>');
+      para = [];
+    };
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { flush(); i++; continue; }
+      const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)\s*$/);
+      if (fence) {
+        flush();
+        const buf = [];
+        const close = new RegExp('^\\s*' + fence[1] + '\\s*$');
+        i++;
+        while (i < lines.length && !close.test(lines[i])) { buf.push(lines[i]); i++; }
+        i++;
+        out.push('<pre><code' + (fence[2] ? ' class="lang-' + esc(fence[2]) + '"' : '') + '>' + esc(buf.join('\n')) + '</code></pre>');
+        continue;
+      }
+      const head = line.match(/^(#{1,6})\s+(.*)$/);
+      if (head) {
+        flush();
+        const n = head[1].length;
+        out.push('<h' + n + '>' + mdInline(head[2].replace(/\s+#+\s*$/, '')) + '</h' + n + '>');
+        i++;
+        continue;
+      }
+      if (/^\s*((\*|-|_)\s*){3,}$/.test(line)) { flush(); out.push('<hr>'); i++; continue; }
+      if (/^\s*>/.test(line)) {
+        flush();
+        const buf = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+        out.push('<blockquote><p>' + mdInline(buf.join(' ')) + '</p></blockquote>');
+        continue;
+      }
+      if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+        flush();
+        const list = mdList(lines, i);
+        out.push(list.html);
+        i = list.i;
+        continue;
+      }
+      if (i + 1 < lines.length && line.includes('|') &&
+          /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i + 1])) {
+        flush();
+        const table = mdTable(lines, i);
+        out.push(table.html);
+        i = table.i;
+        continue;
+      }
+      para.push(line.trim());
+      i++;
+    }
+    flush();
+    return out.join('\n');
+  }
 
   const AUDIO = new Set(['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aiff', 'aif', 'alac', 'mka']);
   const IMAGE = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'heic', 'heif']);
@@ -162,6 +336,7 @@
     loading: true,
     error: null
   };
+  let readmeSeq = 0;
 
   /* ---------------- theme / view ---------------- */
 
@@ -436,12 +611,47 @@
     el.up.hidden = decodedSegments().length === 0;
   }
 
+  function renderReadme() {
+    const token = ++readmeSeq;
+    const entry = S.entries.find((e) => !e.isDir && /^readme\.(md|markdown)$/i.test(e.name));
+    el.readme.hidden = true;
+    el.readmeBody.className = 'readme-body';
+    el.readmeBody.innerHTML = '';
+    if (!entry) return;
+    el.readme.hidden = false;
+    el.readmeName.textContent = entry.name;
+    el.readmeRaw.href = fileUrl(entry.name);
+    if (entry.size > 512 * 1024) {
+      el.readmeBody.innerHTML = '<p class="readme-note">README 超过 512 KB，请打开原文查看。</p>';
+      return;
+    }
+    el.readmeBody.className = 'readme-body is-loading';
+    el.readmeBody.textContent = '正在加载 README…';
+    fetch(fileUrl(entry.name), { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then((text) => {
+        if (token !== readmeSeq) return;
+        if (!text.trim()) { el.readme.hidden = true; return; }
+        el.readmeBody.className = 'readme-body';
+        el.readmeBody.innerHTML = mdToHtml(text);
+      })
+      .catch((err) => {
+        if (token !== readmeSeq) return;
+        console.warn('[FileDeck] README failed to load', err);
+        el.readme.hidden = true;
+      });
+  }
+
   function render() {
     renderCrumbs();
     renderHero();
     renderCounts();
     renderSort();
     renderRows();
+    renderReadme();
   }
 
   function renderCounts() {
@@ -1153,5 +1363,5 @@
   navigate(rawPath(), { push: false });
 
   /* expose a tiny debug hook for screenshot tooling */
-  window.__filedeck = { state: S, navigate, player };
+  window.__filedeck = { state: S, navigate, player, mdToHtml };
 })();

@@ -16,6 +16,34 @@ const BASE = 'http://127.0.0.1:8080';
   page.on('requestfailed', (r) => logs.push('REQFAIL: ' + r.url() + ' ' + ((r.failure() || {}).errorText || '')));
   const ok = (name, cond, extra = '') => console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
 
+  // README in root folder
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('.row');
+  await page.waitForSelector('#readme:not([hidden])');
+  const readme = await page.evaluate(() => ({
+    name: document.getElementById('readmeName').textContent,
+    h1: document.querySelector('#readmeBody h1')?.textContent || '',
+    raw: document.getElementById('readmeRaw').getAttribute('href')
+  }));
+  ok('readme renders', readme.name === 'README.md' && readme.h1 === 'FileDeck' && readme.raw === '/README.md', JSON.stringify(readme));
+
+  const md = await page.evaluate(() => window.__filedeck.mdToHtml([
+    '<script>alert(1)</script>',
+    '',
+    '[x](javascript:alert(1))',
+    '',
+    '![p](https://evil.example/x.png)',
+    '',
+    '# 标题',
+    '',
+    '- 一',
+    '- 二',
+    '',
+    '**加粗** 与 `代码`'
+  ].join('\n')));
+  ok('markdown escapes unsafe html', !/<script/i.test(md) && !/javascript:/i.test(md) && !/evil\.example/.test(md) &&
+    md.includes('<h1>标题</h1>') && md.includes('<li>一</li>') && md.includes('<strong>加粗</strong>') && md.includes('<code>代码</code>'), md);
+
   // photos + image thumbs
   await page.goto(BASE + '/photos/', { waitUntil: 'networkidle' });
   await page.click('#viewSeg button[data-v="grid"]');
@@ -61,6 +89,7 @@ const BASE = 'http://127.0.0.1:8080';
   await page.goto(BASE + '/music/', { waitUntil: 'networkidle' });
   await page.waitForSelector('.row');
   await page.waitForTimeout(400);
+  ok('readme hidden when absent', await page.$eval('#readme', (e) => e.hidden));
   const idleDock = await page.$eval('#dock', (e) => e.hidden);
   ok('player hidden until playback', idleDock, String(idleDock));
   await page.click('.row[data-kind="audio"]');
