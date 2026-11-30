@@ -23,7 +23,7 @@
     tabs: { queue: $('#tabQueue'), lyrics: $('#tabLyrics') },
     queue: $('#queue'), qCount: $('#qCount'), sheetSrc: $('#sheetSrc'),
     lyrics: $('#lyrics'), lrc: $('#lrc'), lrcLines: $('#lrcLines'), lrcEmpty: $('#lrcEmpty'),
-    npTitle: $('#npTitle'), npArtist: $('#npArtist'), art: $('#art'), artIni: $('#artIni'),
+    npTitle: $('#npTitle'), npArtist: $('#npArtist'), art: $('#art'),
     tCur: $('#tCur'), tDur: $('#tDur'), seek: $('#seek'), playBtn: $('#playBtn'),
     playIcon: $('#playIcon'), prevBtn: $('#prevBtn'), nextBtn: $('#nextBtn'),
     shuffleBtn: $('#shuffleBtn'), repeatBtn: $('#repeatBtn'), muteBtn: $('#muteBtn'),
@@ -687,10 +687,7 @@
       sheet: null, cache: new Map()
     };
 
-    const PALETTES = [
-      ['#8b7bff', '#43e6c8'], ['#ff8ac2', '#8b7bff'], ['#f0b64b', '#ff6fae'],
-      ['#43e6c8', '#7cc4f5'], ['#96a2ff', '#ff8ac2'], ['#c3a4ff', '#5fd6b4']
-    ];
+    const PALETTES = ['var(--c-video)', 'var(--c-image)', 'var(--c-folder)', 'var(--c-audio)', 'var(--c-text)', 'var(--c-font)'];
 
     const rawVol = store.get('ai.vol');
     const storedVol = rawVol === null ? NaN : Number(rawVol);
@@ -812,17 +809,11 @@
       const dirName = P.dirPath ? decodeSafe(P.dirPath).split('/').filter(Boolean).pop() : '';
       el.npArtist.textContent = t.artist || dirName || '音频';
       el.npArtist.title = t.artist || '';
-      const pal = PALETTES[hash(t.title) % PALETTES.length];
-      el.art.style.setProperty('--a1', pal[0]);
-      el.art.style.setProperty('--a2', pal[1]);
-      const words = t.title.split(/[\s\-_]+/).filter(Boolean);
-      const ini = words.length > 1 ? (words[0][0] + words[1][0]) : t.title.slice(0, 2);
-      el.artIni.textContent = (ini || '♪').toUpperCase();
+      el.art.style.setProperty('--a1', PALETTES[hash(t.title) % PALETTES.length]);
       el.tDur.textContent = '0:00';
       el.tCur.textContent = '0:00';
       el.seek.value = '0';
       el.seek.parentElement.style.setProperty('--p', '0%');
-      document.title = t.title + ' · FileDeck';
     }
 
     function setMediaSession(t) {

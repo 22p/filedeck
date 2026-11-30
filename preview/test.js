@@ -95,6 +95,12 @@ const BASE = 'http://127.0.0.1:8080';
   await page.click('.row[data-kind="audio"]');
   await page.waitForSelector('.dock:not([hidden])');
   await page.waitForTimeout(1800);
+  ok('playing keeps page title', (await page.title()) === 'music · FileDeck', await page.title());
+  const art = await page.evaluate(() => ({
+    icon: document.querySelector('#art use').getAttribute('href'),
+    text: document.getElementById('art').textContent.trim()
+  }));
+  ok('player artwork uses vinyl mark', art.icon === '#i-vinyl' && art.text === '', JSON.stringify(art));
   const t0 = await page.evaluate(() => document.getElementById('audio').currentTime);
   await page.click('[data-name="Albums"]');
   await page.waitForTimeout(1500);
@@ -147,6 +153,17 @@ const BASE = 'http://127.0.0.1:8080';
   await page.waitForTimeout(900);
   const reopened = await page.evaluate(() => ({ dock: !document.getElementById('dock').hidden, paused: document.getElementById('audio').paused, t: document.getElementById('audio').currentTime }));
   ok('track row restarts player', reopened.dock && !reopened.paused, JSON.stringify(reopened));
+
+  // sticky topbar on long listings
+  await page.goto(BASE + '/many/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('.row');
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await page.waitForTimeout(300);
+  const sticky = await page.evaluate(() => ({
+    top: document.querySelector('.topbar').getBoundingClientRect().top,
+    thead: document.getElementById('thead').getBoundingClientRect().top
+  }));
+  ok('topbar stays sticky in long lists', Math.abs(sticky.top) < 1 && Math.abs(sticky.thead - 64) < 1, JSON.stringify(sticky));
 
   // direct deep link (no SPA history) still renders theme
   const p2 = await ctx.newPage();
